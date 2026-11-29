@@ -35,6 +35,9 @@ rate-limited LLM API. Watch the logs: after a failure, the next attempt prints
 | Retries | Exponential backoff, 2^attempt seconds capped at 5 minutes, ±50% jitter so a burst of failures does not retry in lockstep |
 | Giving up | After `max_attempts` the job is `dead` with its last error. A sweeper also buries jobs whose worker died on the final attempt |
 | Durable steps | `q.Step(ctx, job, name, fn)` stores `fn`'s output in `steps (job_id, name)`. On retry it returns the stored output without calling `fn` |
+| Delayed jobs | `run_at` in the request. Without it, `run_at` is the database's `now()`, so app-server clock skew cannot make a new job briefly unclaimable |
+| Idempotent enqueue | `idempotency_key` is `UNIQUE`; `INSERT … ON CONFLICT DO NOTHING` then a separate `SELECT`, which sees a concurrently committed duplicate. A retried request returns the original job id |
+| Queue concurrency limits | `PUT /queues/{name} {"max_running": n}`. Claimers of a limited queue take the queue row's lock, then run the claim `UPDATE`, whose fresh snapshot counts every committed claim. Unlimited queues take no lock |
 | Shutdown | SIGINT/SIGTERM stops claiming and lets in-progress jobs finish |
 
 Code: `internal/queue` (storage and guarantees), `internal/worker` (pool,
@@ -43,6 +46,6 @@ heartbeats, panic recovery), `cmd/waypoint` (HTTP API and demo agent).
 ## Roadmap
 
 - [x] Week 1: enqueue API, worker pool, leases and heartbeats, retries with backoff, crash recovery, durable steps
-- [ ] Week 2: delayed and cron jobs, idempotency keys, per-queue concurrency limits, human-approval pauses, fan-out/fan-in
+- [ ] Week 2: ~~delayed jobs~~, ~~idempotency keys~~, ~~per-queue concurrency limits~~, cron jobs, human-approval pauses, fan-out/fan-in
 - [ ] Week 3: dashboard (queue depth, throughput, failures, step timeline, retry button), Prometheus metrics
 - [ ] Week 4: chaos test (kill workers at random under load, assert zero lost jobs), throughput benchmarks, a real LLM agent as the workload

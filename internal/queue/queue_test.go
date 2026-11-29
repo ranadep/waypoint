@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func setup(t *testing.T) *queue.Queue {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `TRUNCATE jobs, steps`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE jobs, steps, queues`); err != nil {
 		t.Fatal(err)
 	}
 	return queue.New(pool)
@@ -133,5 +134,96 @@ func TestBackoffGrowsAndIsCapped(t *testing.T) {
 				t.Fatalf("Backoff(%d) = %v, want (0, %v]", attempt, d, max)
 			}
 		}
+	}
+}
+
+func TestDelayedJobWaitsForRunAt(t *testing.T) {
+	q := setup(t)
+	at := time.Now().Add(time.Second)
+	if _, err := q.Enqueue(context.Background(), queue.NewJob{Kind: "agent", RunAt: &at}); err != nil {
+		t.Fatal(err)
+	}
+	if claim(t, q, time.Minute) != nil {
+		t.Fatal("delayed job claimed before run_at")
+	}
+	time.Sleep(1200 * time.Millisecond)
+	if claim(t, q, time.Minute) == nil {
+		t.Fatal("delayed job not claimable after run_at")
+	}
+}
+
+func TestIdempotencyKeyDedupesConcurrentEnqueues(t *testing.T) {
+	q := setup(t)
+	ids := make([]int64, 10)
+	var wg sync.WaitGroup
+	for i := range ids {
+		wg.Go(func() {
+			id, err := q.Enqueue(context.Background(), queue.NewJob{Kind: "agent", IdempotencyKey: "order-42"})
+			if err != nil {
+				t.Error(err)
+			}
+			ids[i] = id
+		})
+	}
+	wg.Wait()
+	for _, id := range ids {
+		if id == 0 || id != ids[0] {
+			t.Fatalf("want one job id for one key, got %v", ids)
+		}
+	}
+	if claim(t, q, time.Minute) == nil || claim(t, q, time.Minute) != nil {
+		t.Fatal("want exactly one job created")
+	}
+}
+
+func TestQueueLimitHoldsUnderConcurrentClaims(t *testing.T) {
+	q := setup(t)
+	ctx := context.Background()
+	if err := q.SetLimit(ctx, "default", 3); err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		if _, err := q.Enqueue(ctx, queue.NewJob{Kind: "agent"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Open the pool's connections first. Otherwise the claims queue up on the
+	// one warm connection, run one after another, and the race never happens.
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() { _, _ = q.Get(ctx, 0) })
+	}
+	wg.Wait()
+
+	var mu sync.Mutex
+	var got []*queue.Job
+	for range 20 {
+		wg.Go(func() {
+			j, err := q.Claim(ctx, "default", time.Minute)
+			if err != nil {
+				t.Error(err)
+			}
+			if j != nil {
+				mu.Lock()
+				got = append(got, j)
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	if len(got) != 3 {
+		t.Fatalf("limit 3, but %d jobs were claimed concurrently", len(got))
+	}
+
+	// Finishing one frees a slot.
+	if err := q.Complete(ctx, got[0]); err != nil {
+		t.Fatal(err)
+	}
+	if claim(t, q, time.Minute) == nil {
+		t.Fatal("slot not freed after completion")
+	}
+	if claim(t, q, time.Minute) != nil {
+		t.Fatal("claimed past the limit")
 	}
 }

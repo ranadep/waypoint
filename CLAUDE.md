@@ -38,7 +38,10 @@ Docker Desktop may need starting first (`open -a Docker`).
 - `attempts` is the fencing token. Every write a worker makes to a claimed job must include
   `WHERE id = $1 AND attempts = $2 AND status = 'running'` (use `Queue.fenced`) and treat
   zero rows as `ErrLeaseLost`.
-- Claiming uses `FOR UPDATE SKIP LOCKED` in a single `UPDATE … WHERE id = (SELECT …)`. Keep claims one statement.
+- Claiming uses `FOR UPDATE SKIP LOCKED` in a single `UPDATE … WHERE id = (SELECT …)`. Keep the claim one statement.
+  For a queue with a limit, the same transaction first locks its `queues` row; the claim must stay a separate,
+  later statement so its snapshot sees claims committed while it waited.
+- Schema changes: edit `schema.sql`, then `docker compose down -v` to recreate the dev database (no migrations yet).
 - `Step` results are immutable once saved: first write wins (`ON CONFLICT DO NOTHING`), every caller gets the stored output.
 - Jobs on their final attempt with an expired lease are never re-claimed; `BuryExpired` moves them to `dead`.
 
