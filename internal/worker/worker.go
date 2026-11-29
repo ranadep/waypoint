@@ -1,0 +1,140 @@
+// Package worker runs handlers for claimed jobs, keeps their leases alive and
+// reports success or failure back to the queue.
+package worker
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"waypoint/internal/queue"
+)
+
+// Handler runs one attempt of a job. Wrap expensive work in q.Step so a retry
+// replays finished steps instead of redoing them.
+type Handler func(ctx context.Context, q *queue.Queue, j *queue.Job) error
+
+type Pool struct {
+	Q           *queue.Queue
+	Queue       string
+	Concurrency int
+	Lease       time.Duration // heartbeat runs every Lease/3
+	Poll        time.Duration // wait between claims when the queue is empty
+	Handlers    map[string]Handler
+	Log         *slog.Logger
+}
+
+// Run blocks until ctx is cancelled, then stops claiming and waits for jobs
+// already in progress to finish.
+func (p *Pool) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	for range p.Concurrency {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p.loop(ctx)
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		p.sweep(ctx)
+	}()
+	wg.Wait()
+}
+
+func (p *Pool) loop(ctx context.Context) {
+	for ctx.Err() == nil {
+		j, err := p.Q.Claim(ctx, p.Queue, p.Lease)
+		if err != nil && ctx.Err() == nil {
+			p.Log.Error("claim failed", "err", err)
+		}
+		if j == nil {
+			sleep(ctx, p.Poll)
+			continue
+		}
+		// Let an in-progress job finish on shutdown instead of abandoning it.
+		p.process(context.WithoutCancel(ctx), j)
+	}
+}
+
+func (p *Pool) process(ctx context.Context, j *queue.Job) {
+	log := p.Log.With("job", j.ID, "kind", j.Kind, "attempt", j.Attempt)
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	// Heartbeat until the handler returns; cancel it if the lease is lost.
+	hbDone := make(chan struct{})
+	go func() {
+		defer close(hbDone)
+		t := time.NewTicker(p.Lease / 3)
+		defer t.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-t.C:
+				if err := p.Q.Heartbeat(ctx, j, p.Lease); errors.Is(err, queue.ErrLeaseLost) {
+					log.Warn("lease lost, stopping")
+					cancel()
+					return
+				} else if err != nil {
+					log.Error("heartbeat failed", "err", err)
+				}
+			}
+		}
+	}()
+
+	err := p.run(runCtx, j)
+	cancel()
+	<-hbDone
+
+	if err == nil {
+		if err = p.Q.Complete(ctx, j); err == nil {
+			log.Info("succeeded")
+		}
+	} else {
+		log.Warn("failed", "err", err)
+		err = p.Q.Fail(ctx, j, err)
+	}
+	if errors.Is(err, queue.ErrLeaseLost) {
+		log.Warn("result discarded, job was reclaimed")
+	} else if err != nil {
+		log.Error("could not record result", "err", err)
+	}
+}
+
+// run calls the handler and turns a panic into an ordinary failure.
+func (p *Pool) run(ctx context.Context, j *queue.Job) (err error) {
+	h, ok := p.Handlers[j.Kind]
+	if !ok {
+		return fmt.Errorf("no handler for kind %q", j.Kind)
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("panic: %v", r)
+		}
+	}()
+	return h(ctx, p.Q, j)
+}
+
+func (p *Pool) sweep(ctx context.Context) {
+	for ctx.Err() == nil {
+		if n, err := p.Q.BuryExpired(ctx); err != nil && ctx.Err() == nil {
+			p.Log.Error("sweep failed", "err", err)
+		} else if n > 0 {
+			p.Log.Warn("moved jobs to dead after final lease expired", "count", n)
+		}
+		sleep(ctx, p.Lease)
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
+	}
+}

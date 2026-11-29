@@ -1,0 +1,153 @@
+// Command waypoint runs the HTTP API and a worker pool in one process.
+//
+//	POST /jobs      {"kind": "agent.demo", "payload": {...}, "max_attempts": 5}
+//	GET  /jobs/{id} job status with its saved steps
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"syscall"
+	"time"
+
+	"waypoint/internal/db"
+	"waypoint/internal/queue"
+	"waypoint/internal/worker"
+)
+
+func main() {
+	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	pool, err := db.Open(ctx, env("DATABASE_URL", "postgres://waypoint:waypoint@localhost:5432/waypoint"))
+	if err != nil {
+		log.Error("database", "err", err)
+		os.Exit(1)
+	}
+	defer pool.Close()
+	q := queue.New(pool)
+
+	workers := &worker.Pool{
+		Q: q, Queue: "default", Concurrency: 4,
+		Lease: 15 * time.Second, Poll: 500 * time.Millisecond,
+		Handlers: map[string]worker.Handler{"agent.demo": demoAgent(log)},
+		Log:      log,
+	}
+	done := make(chan struct{})
+	go func() { workers.Run(ctx); close(done) }()
+
+	srv := &http.Server{Addr: env("ADDR", ":8080"), Handler: routes(q)}
+	go func() {
+		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			log.Error("http", "err", err)
+			stop()
+		}
+	}()
+	log.Info("waypoint running", "addr", srv.Addr)
+
+	<-ctx.Done()
+	log.Info("shutting down, finishing in-progress jobs")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdownCtx)
+	<-done
+}
+
+func routes(q *queue.Queue) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /jobs", func(w http.ResponseWriter, r *http.Request) {
+		var j queue.NewJob
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&j); err != nil {
+			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if j.Kind == "" {
+			http.Error(w, "kind is required", http.StatusBadRequest)
+			return
+		}
+		id, err := q.Enqueue(r.Context(), j)
+		if err != nil {
+			http.Error(w, "could not enqueue", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		writeJSON(w, map[string]int64{"id": id})
+	})
+	mux.HandleFunc("GET /jobs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.Error(w, "invalid id", http.StatusBadRequest)
+			return
+		}
+		s, err := q.Get(r.Context(), id)
+		if err != nil {
+			http.Error(w, "could not load job", http.StatusInternalServerError)
+			return
+		}
+		if s == nil {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSON(w, s)
+	})
+	return mux
+}
+
+// demoAgent stands in for a real agent: five steps that each take a second
+// and fail at random, like a flaky LLM API. On retry, finished steps are
+// replayed from the database rather than run again.
+func demoAgent(log *slog.Logger) worker.Handler {
+	return func(ctx context.Context, q *queue.Queue, j *queue.Job) error {
+		var p struct {
+			FailRate float64 `json:"fail_rate"`
+		}
+		_ = json.Unmarshal(j.Payload, &p)
+
+		for i := 1; i <= 5; i++ {
+			name := fmt.Sprintf("step-%d", i)
+			ran := false
+			_, err := q.Step(ctx, j, name, func(ctx context.Context) (any, error) {
+				ran = true
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(time.Second):
+				}
+				if rand.Float64() < p.FailRate {
+					return nil, fmt.Errorf("%s: simulated 429 from LLM provider", name)
+				}
+				return map[string]any{"step": i, "tokens": 400 + rand.IntN(800)}, nil
+			})
+			if err != nil {
+				return err
+			}
+			if ran {
+				log.Info("step ran", "job", j.ID, "step", name)
+			} else {
+				log.Info("step replayed from checkpoint", "job", j.ID, "step", name)
+			}
+		}
+		return nil
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func env(key, fallback string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return fallback
+}
