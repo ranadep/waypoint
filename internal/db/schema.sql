@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     run_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
     lease_until  TIMESTAMPTZ,
     last_error   TEXT,
+    -- Enqueue with an existing key returns that job instead of creating a duplicate.
+    idempotency_key TEXT UNIQUE,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -27,4 +29,10 @@ CREATE TABLE IF NOT EXISTS steps (
     output     JSONB       NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     PRIMARY KEY (job_id, name)
+);
+
+-- Optional cap on how many jobs of a queue run at once, across all workers.
+CREATE TABLE IF NOT EXISTS queues (
+    name        TEXT PRIMARY KEY,
+    max_running INT  NOT NULL CHECK (max_running > 0)
 );

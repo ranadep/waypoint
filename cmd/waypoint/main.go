@@ -2,6 +2,7 @@
 //
 //	POST /jobs      {"kind": "agent.demo", "payload": {...}, "max_attempts": 5}
 //	GET  /jobs/{id} job status with its saved steps
+//	PUT  /queues/{name} {"max_running": 2}  (0 removes the limit)
 package main
 
 import (
@@ -98,6 +99,20 @@ func routes(q *queue.Queue) http.Handler {
 			return
 		}
 		writeJSON(w, s)
+	})
+	mux.HandleFunc("PUT /queues/{name}", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxRunning int `json:"max_running"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&body); err != nil {
+			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if err := q.SetLimit(r.Context(), r.PathValue("name"), body.MaxRunning); err != nil {
+			http.Error(w, "could not set limit", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
 	})
 	return mux
 }
