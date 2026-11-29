@@ -216,14 +216,16 @@ func (q *Queue) Step(ctx context.Context, j *Job, name string, fn func(context.C
 		return nil, err
 	}
 	// If a stale worker raced us here, keep the first saved result so every
-	// caller sees the same output for this step.
-	err = q.pool.QueryRow(ctx, `
-		WITH ins AS (
-		    INSERT INTO steps (job_id, name, output) VALUES ($1, $2, $3)
-		    ON CONFLICT DO NOTHING RETURNING output)
-		SELECT output FROM ins
-		UNION ALL SELECT output FROM steps WHERE job_id = $1 AND name = $2
-		LIMIT 1`, j.ID, name, b).Scan(&saved)
+	// caller sees the same output for this step. The lookup must be a separate
+	// statement (fresh snapshot): a CTE's fallback SELECT runs on the snapshot
+	// taken before the INSERT's conflict wait and would not see the winner's row.
+	if _, err := q.pool.Exec(ctx,
+		`INSERT INTO steps (job_id, name, output) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+		j.ID, name, b); err != nil {
+		return nil, err
+	}
+	err = q.pool.QueryRow(ctx,
+		`SELECT output FROM steps WHERE job_id = $1 AND name = $2`, j.ID, name).Scan(&saved)
 	return saved, err
 }
 

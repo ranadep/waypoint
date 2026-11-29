@@ -176,6 +176,50 @@ func TestIdempotencyKeyDedupesConcurrentEnqueues(t *testing.T) {
 	}
 }
 
+func TestConcurrentStepsAgreeOnOneOutput(t *testing.T) {
+	q := setup(t)
+	ctx := context.Background()
+	if _, err := q.Enqueue(ctx, queue.NewJob{Kind: "agent"}); err != nil {
+		t.Fatal(err)
+	}
+	j := claim(t, q, time.Minute)
+
+	// Warm the pool's connections first, as in the queue-limit test above:
+	// otherwise the calls queue up on one connection and never race.
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() { _, _ = q.Get(ctx, 0) })
+	}
+	wg.Wait()
+
+	var mu sync.Mutex
+	var outs []string
+	var errs []error
+	for i := range 20 {
+		wg.Go(func() {
+			out, err := q.Step(ctx, j, "plan", func(context.Context) (any, error) {
+				return map[string]int{"tokens": i}, nil // a distinct value per caller
+			})
+			mu.Lock()
+			outs = append(outs, string(out))
+			errs = append(errs, err)
+			mu.Unlock()
+		})
+	}
+	wg.Wait()
+
+	for _, err := range errs {
+		if err != nil {
+			t.Fatalf("Step returned an error instead of the saved output: %v", err)
+		}
+	}
+	for _, out := range outs {
+		if out != outs[0] {
+			t.Fatalf("callers disagree on the saved step output: %v", outs)
+		}
+	}
+}
+
 func TestQueueLimitHoldsUnderConcurrentClaims(t *testing.T) {
 	q := setup(t)
 	ctx := context.Background()
