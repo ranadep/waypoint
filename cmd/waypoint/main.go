@@ -3,6 +3,8 @@
 //	POST /jobs      {"kind": "agent.demo", "payload": {...}, "max_attempts": 5}
 //	GET  /jobs/{id} job status with its saved steps
 //	PUT  /queues/{name} {"max_running": 2}  (0 removes the limit)
+//	POST /jobs/{id}/signals/{name}  any JSON, e.g. {"approved": true}
+//	PUT  /schedules/{name} {"cron": "*/5 * * * *", "job": {...}}  ("" cron deletes)
 package main
 
 import (
@@ -114,18 +116,82 @@ func routes(q *queue.Queue) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /jobs/{id}/signals/{name}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.Error(w, "invalid id", http.StatusBadRequest)
+			return
+		}
+		var payload json.RawMessage
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&payload); err != nil {
+			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		found, err := q.Signal(r.Context(), id, r.PathValue("name"), payload)
+		if err != nil {
+			http.Error(w, "could not signal", http.StatusInternalServerError)
+			return
+		}
+		if !found {
+			http.NotFound(w, r)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("PUT /schedules/{name}", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Cron string       `json:"cron"`
+			Job  queue.NewJob `json:"job"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil {
+			http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
+			return
+		}
+		if body.Cron != "" {
+			if _, err := queue.ParseCron(body.Cron); err != nil {
+				http.Error(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+			if body.Job.Kind == "" {
+				http.Error(w, "job.kind is required", http.StatusBadRequest)
+				return
+			}
+		}
+		if err := q.SetSchedule(r.Context(), r.PathValue("name"), body.Cron, body.Job); err != nil {
+			http.Error(w, "could not set schedule", http.StatusInternalServerError)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	return mux
 }
 
 // demoAgent stands in for a real agent: five steps that each take a second
 // and fail at random, like a flaky LLM API. On retry, finished steps are
-// replayed from the database rather than run again.
+// replayed from the database rather than run again. Optionally it first fans
+// out fan_out sub-agents and waits for them, and with approval it pauses after
+// step 2 until POST /jobs/{id}/signals/approve.
 func demoAgent(log *slog.Logger) worker.Handler {
 	return func(ctx context.Context, q *queue.Queue, j *queue.Job) error {
 		var p struct {
 			FailRate float64 `json:"fail_rate"`
+			FanOut   int     `json:"fan_out"`
+			Approval bool    `json:"approval"`
 		}
 		_ = json.Unmarshal(j.Payload, &p)
+
+		if p.FanOut > 0 {
+			subtasks := make([]queue.NewJob, p.FanOut)
+			for i := range subtasks {
+				subtasks[i] = queue.NewJob{Kind: "agent.demo", MaxAttempts: 10,
+					Payload: json.RawMessage(fmt.Sprintf(`{"fail_rate":%g}`, p.FailRate))}
+			}
+			done, err := q.FanOut(ctx, j, "subtasks", subtasks)
+			if err != nil {
+				return err
+			}
+			log.Info("all sub-agents finished", "job", j.ID, "count", len(done))
+		}
 
 		for i := 1; i <= 5; i++ {
 			name := fmt.Sprintf("step-%d", i)
@@ -149,6 +215,20 @@ func demoAgent(log *slog.Logger) worker.Handler {
 				log.Info("step ran", "job", j.ID, "step", name)
 			} else {
 				log.Info("step replayed from checkpoint", "job", j.ID, "step", name)
+			}
+			if i == 2 && p.Approval {
+				decision, err := q.WaitSignal(ctx, j, "approve")
+				if err != nil {
+					return err
+				}
+				var d struct {
+					Approved bool `json:"approved"`
+				}
+				_ = json.Unmarshal(decision, &d)
+				if !d.Approved {
+					log.Info("rejected by a human, stopping", "job", j.ID)
+					return nil
+				}
 			}
 		}
 		return nil

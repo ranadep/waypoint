@@ -35,6 +35,8 @@ type NewJob struct {
 	// IdempotencyKey makes retried enqueues safe: a second Enqueue with the
 	// same key returns the first job's id and creates nothing.
 	IdempotencyKey string `json:"idempotency_key"`
+	// ParentID is set by FanOut only; the API cannot set it.
+	ParentID int64 `json:"-"`
 }
 
 // Job is a claimed job. Attempt doubles as a fencing token: every write a
@@ -47,9 +49,20 @@ type Job struct {
 	Payload     json.RawMessage `json:"payload"`
 	Attempt     int             `json:"attempt"`
 	MaxAttempts int             `json:"max_attempts"`
+	Failures    int             `json:"failures"`
+	ParentID    int64           `json:"parent_id,omitempty"`
 }
 
 func (q *Queue) Enqueue(ctx context.Context, j NewJob) (int64, error) {
+	return enqueue(ctx, q.pool, j)
+}
+
+// querier is a pool or a transaction.
+type querier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func enqueue(ctx context.Context, db querier, j NewJob) (int64, error) {
 	if j.Queue == "" {
 		j.Queue = "default"
 	}
@@ -62,15 +75,15 @@ func (q *Queue) Enqueue(ctx context.Context, j NewJob) (int64, error) {
 	// Default run_at to the database clock: Claim compares against now(), and a
 	// client clock running ahead would make a fresh job briefly not due.
 	var id int64
-	err := q.pool.QueryRow(ctx, `
-		INSERT INTO jobs (queue, kind, payload, priority, max_attempts, run_at, idempotency_key)
-		VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, now()), NULLIF($7, ''))
+	err := db.QueryRow(ctx, `
+		INSERT INTO jobs (queue, kind, payload, priority, max_attempts, run_at, idempotency_key, parent_id)
+		VALUES ($1, $2, $3, $4, $5, COALESCE($6::timestamptz, now()), NULLIF($7, ''), NULLIF($8, 0))
 		ON CONFLICT (idempotency_key) DO NOTHING RETURNING id`,
-		j.Queue, j.Kind, j.Payload, j.Priority, j.MaxAttempts, j.RunAt, j.IdempotencyKey).Scan(&id)
+		j.Queue, j.Kind, j.Payload, j.Priority, j.MaxAttempts, j.RunAt, j.IdempotencyKey, j.ParentID).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The key exists. ON CONFLICT waited for that insert to commit, so this
 		// new statement sees it. (A CTE in the same statement would not.)
-		err = q.pool.QueryRow(ctx,
+		err = db.QueryRow(ctx,
 			`SELECT id FROM jobs WHERE idempotency_key = $1`, j.IdempotencyKey).Scan(&id)
 	}
 	return id, err
@@ -125,8 +138,9 @@ func (q *Queue) Claim(ctx context.Context, queue string, lease time.Duration) (*
 		  AND ($3::int IS NULL OR $3 > (
 		    SELECT count(*) FROM jobs
 		    WHERE queue = $1 AND status = 'running' AND lease_until >= now()))
-		RETURNING id, queue, kind, payload, attempts, max_attempts`,
-		queue, lease.Seconds(), limit).Scan(&j.ID, &j.Queue, &j.Kind, &j.Payload, &j.Attempt, &j.MaxAttempts)
+		RETURNING id, queue, kind, payload, attempts, max_attempts, failures, COALESCE(parent_id, 0)`,
+		queue, lease.Seconds(), limit).Scan(&j.ID, &j.Queue, &j.Kind, &j.Payload, &j.Attempt, &j.MaxAttempts,
+		&j.Failures, &j.ParentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -147,21 +161,29 @@ func (q *Queue) Heartbeat(ctx context.Context, j *Job, lease time.Duration) erro
 }
 
 func (q *Queue) Complete(ctx context.Context, j *Job) error {
-	return q.fenced(ctx, j, `
+	if err := q.fenced(ctx, j, `
 		UPDATE jobs SET status = 'succeeded', lease_until = NULL, updated_at = now()
-		WHERE id = $1 AND attempts = $2 AND status = 'running'`)
+		WHERE id = $1 AND attempts = $2 AND status = 'running'`); err != nil {
+		return err
+	}
+	q.wakeParent(ctx, j)
+	return nil
 }
 
 // Fail schedules a retry with exponential backoff, or moves the job to the
 // dead state once it has used all its attempts.
 func (q *Queue) Fail(ctx context.Context, j *Job, cause error) error {
-	return q.fenced(ctx, j, `
+	if err := q.fenced(ctx, j, `
 		UPDATE jobs SET
 		    status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
 		    run_at = now() + make_interval(secs => $3),
-		    lease_until = NULL, last_error = $4, updated_at = now()
+		    lease_until = NULL, last_error = $4, failures = failures + 1, updated_at = now()
 		WHERE id = $1 AND attempts = $2 AND status = 'running'`,
-		Backoff(j.Attempt).Seconds(), cause.Error())
+		Backoff(j.Failures+1).Seconds(), cause.Error()); err != nil {
+		return err
+	}
+	q.wakeParent(ctx, j) // no-op unless this failure made the job dead
+	return nil
 }
 
 // BuryExpired marks jobs dead whose worker died on their final attempt.
@@ -186,10 +208,10 @@ func (q *Queue) fenced(ctx context.Context, j *Job, sql string, args ...any) err
 	return nil
 }
 
-// Backoff is 2^attempt seconds, capped at 5 minutes, with ±50% jitter so
+// Backoff is 2^failures seconds, capped at 5 minutes, with ±50% jitter so
 // retries from a burst of failures do not all land at the same moment.
-func Backoff(attempt int) time.Duration {
-	base := math.Min(math.Pow(2, float64(attempt)), 300)
+func Backoff(failures int) time.Duration {
+	base := math.Min(math.Pow(2, float64(failures)), 300)
 	return time.Duration(base * (0.5 + rand.Float64()) * float64(time.Second))
 }
 
@@ -238,6 +260,7 @@ type Status struct {
 	MaxAttempts int               `json:"max_attempts"`
 	RunAt       time.Time         `json:"run_at"`
 	LastError   *string           `json:"last_error"`
+	WaitingFor  *string           `json:"waiting_for,omitempty"`
 	Steps       []json.RawMessage `json:"steps"`
 }
 
@@ -245,11 +268,11 @@ type Status struct {
 func (q *Queue) Get(ctx context.Context, id int64) (*Status, error) {
 	var s Status
 	err := q.pool.QueryRow(ctx, `
-		SELECT j.id, j.queue, j.kind, j.status, j.attempts, j.max_attempts, j.run_at, j.last_error,
+		SELECT j.id, j.queue, j.kind, j.status, j.attempts, j.max_attempts, j.run_at, j.last_error, j.waiting_for,
 		       COALESCE((SELECT json_agg(json_build_object('name', name, 'output', output, 'at', created_at)
 		                 ORDER BY created_at) FROM steps WHERE job_id = j.id), '[]')
 		FROM jobs j WHERE j.id = $1`, id).
-		Scan(&s.ID, &s.Queue, &s.Kind, &s.Status, &s.Attempts, &s.MaxAttempts, &s.RunAt, &s.LastError, &s.Steps)
+		Scan(&s.ID, &s.Queue, &s.Kind, &s.Status, &s.Attempts, &s.MaxAttempts, &s.RunAt, &s.LastError, &s.WaitingFor, &s.Steps)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
