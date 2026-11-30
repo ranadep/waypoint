@@ -44,6 +44,13 @@ Docker Desktop may need starting first (`open -a Docker`).
 - Schema changes: edit `schema.sql`, then `docker compose down -v` to recreate the dev database (no migrations yet).
 - `Step` results are immutable once saved: first write wins (`ON CONFLICT DO NOTHING`), every caller gets the stored output.
 - Jobs on their final attempt with an expired lease are never re-claimed; `BuryExpired` moves them to `dead`.
+- Waiting jobs: anything that can make a waiting job ready must commit its write and *then* call `wake` in a
+  new statement, and `park` must wake itself after parking. All readiness goes through the one `ready`
+  predicate in `wait.go`. Never put a wake in the same statement or snapshot as the write it depends on.
+- Parking never lowers `attempts` (fencing token); it raises `max_attempts` so a pause costs no retry.
+- Race tests: warm the pool first (`warm(q)`), or claims run one at a time and the race never happens.
+  Prove a race test works by breaking the code it guards and watching it fail; if chance can't hit the
+  window, force the interleaving deterministically (see `wait_internal_test.go`).
 
 ## Conventions
 

@@ -14,7 +14,8 @@ import (
 )
 
 // Handler runs one attempt of a job. Wrap expensive work in q.Step so a retry
-// replays finished steps instead of redoing them.
+// replays finished steps instead of redoing them. Return queue.ErrPaused as is
+// when q.WaitSignal or q.FanOut returns it.
 type Handler func(ctx context.Context, q *queue.Queue, j *queue.Job) error
 
 type Pool struct {
@@ -92,6 +93,10 @@ func (p *Pool) process(ctx context.Context, j *queue.Job) {
 	cancel()
 	<-hbDone
 
+	if errors.Is(err, queue.ErrPaused) {
+		log.Info("paused, waiting")
+		return
+	}
 	if err == nil {
 		if err = p.Q.Complete(ctx, j); err == nil {
 			log.Info("succeeded")
@@ -121,14 +126,27 @@ func (p *Pool) run(ctx context.Context, j *queue.Job) (err error) {
 	return h(ctx, p.Q, j)
 }
 
+// sweep runs housekeeping every Lease/3, so cron fires at most that late.
+// Every instance sweeps; each task is safe to run concurrently.
 func (p *Pool) sweep(ctx context.Context) {
 	for ctx.Err() == nil {
 		if n, err := p.Q.BuryExpired(ctx); err != nil && ctx.Err() == nil {
-			p.Log.Error("sweep failed", "err", err)
+			p.Log.Error("bury failed", "err", err)
 		} else if n > 0 {
 			p.Log.Warn("moved jobs to dead after final lease expired", "count", n)
 		}
-		sleep(ctx, p.Lease)
+		// Normally a no-op: wakes happen inline. This catches ones lost to a crash.
+		if n, err := p.Q.WakeReady(ctx); err != nil && ctx.Err() == nil {
+			p.Log.Error("wake failed", "err", err)
+		} else if n > 0 {
+			p.Log.Warn("woke waiting jobs missed by the inline wake", "count", n)
+		}
+		if n, err := p.Q.FireDue(ctx); err != nil && ctx.Err() == nil {
+			p.Log.Error("cron failed", "err", err)
+		} else if n > 0 {
+			p.Log.Info("cron enqueued jobs", "count", n)
+		}
+		sleep(ctx, p.Lease/3)
 	}
 }
 

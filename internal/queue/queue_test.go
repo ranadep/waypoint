@@ -25,10 +25,23 @@ func setup(t *testing.T) *queue.Queue {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `TRUNCATE jobs, steps, queues`); err != nil {
+	if _, err := pool.Exec(ctx, `TRUNCATE jobs, steps, queues, schedules`); err != nil {
 		t.Fatal(err)
 	}
 	return queue.New(pool)
+}
+
+// sql runs a statement directly, to set up states the API cannot reach.
+func sql(t *testing.T, query string, args ...any) {
+	t.Helper()
+	pool, err := db.Open(context.Background(), os.Getenv("DATABASE_URL"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	if _, err := pool.Exec(context.Background(), query, args...); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func claim(t *testing.T, q *queue.Queue, lease time.Duration) *queue.Job {
@@ -232,13 +245,8 @@ func TestQueueLimitHoldsUnderConcurrentClaims(t *testing.T) {
 		}
 	}
 
-	// Open the pool's connections first. Otherwise the claims queue up on the
-	// one warm connection, run one after another, and the race never happens.
+	warm(q)
 	var wg sync.WaitGroup
-	for range 20 {
-		wg.Go(func() { _, _ = q.Get(ctx, 0) })
-	}
-	wg.Wait()
 
 	var mu sync.Mutex
 	var got []*queue.Job
