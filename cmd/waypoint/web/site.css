@@ -187,3 +187,12 @@ html.has-star-cursor, html.has-star-cursor * { cursor: none; }
 
 /* the light and dark switch; light tokens live in tokens.css */
 .theme-toggle { min-width: 4.5rem; justify-content: center; }
+
+/* theme reveal: the new theme is masked by a feathered circle that grows out of the button, or the old one drains back into it */
+@property --lr { syntax: "<length>"; inherits: true; initial-value: 0px; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+.vt-out::view-transition-old(root) { z-index: 2; }
+.vt-in::view-transition-new(root), .vt-out::view-transition-old(root) {
+  -webkit-mask-image: radial-gradient(circle at var(--lx) var(--ly), var(--color-paper) calc(var(--lr) - 160px), transparent var(--lr));
+  mask-image: radial-gradient(circle at var(--lx) var(--ly), var(--color-paper) calc(var(--lr) - 160px), transparent var(--lr));
+}
