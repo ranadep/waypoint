@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dashboard, waypoint</title>
+<meta name="description" content="Queue depth, throughput, failures and each job’s saved steps.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Geist:wght@400;500&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/site.css">
+<script src="/static/theme.js"></script>
+</head>
+<body>
+<header class="container nav">
+  <a class="wordmark" href="/">waypoint</a>
+  <nav class="nav__links" aria-label="Primary"><a href="/">overview</a><button type="button" class="btn btn--secondary btn--small theme-toggle" data-theme-toggle>light</button></nav>
+</header>
+<main class="container">
+  <div class="bar">
+    <h1>the queue</h1>
+    <div class="bar__tools">
+      <span class="readout" id="pulse" role="status">connecting</span>
+      <button class="btn btn--secondary btn--small" data-demo="plain">demo job</button>
+      <button class="btn btn--secondary btn--small" data-demo="approval">needs approval</button>
+      <button class="btn btn--secondary btn--small" data-demo="fan">fan out 3</button>
+    </div>
+  </div>
+
+  <section class="stats" aria-label="Job counts">
+    <div class="well stat"><span class="small">queued</span><span class="stat__n num" id="n-queued">0</span></div>
+    <div class="well stat"><span class="small">running</span><span class="stat__n num" id="n-running">0</span></div>
+    <div class="well stat"><span class="small">waiting on something</span><span class="stat__n num" id="n-waiting">0</span></div>
+    <div class="well stat stat--bad"><span class="small">dead in the last hour</span><span class="stat__n num" id="n-dead">0</span></div>
+  </section>
+
+  <section class="board">
+    <div class="well chart blueprint">
+      <div class="readout">jobs succeeded per minute, last 30 minutes</div>
+      <svg viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="Throughput over the last 30 minutes"><path class="chart__area" id="area" d=""/><path class="chart__line" id="line" d=""/></svg>
+      <div class="chart__axis readout"><span>30m ago</span><span id="peak"></span><span>now</span></div>
+    </div>
+    <div class="well queues"><span class="readout">queues</span><ul id="queues"></ul></div>
+  </section>
+
+  <section class="work">
+    <div class="well jobs">
+      <div class="filters" id="filters" role="group" aria-label="Filter by status"></div>
+      <table>
+        <thead><tr><th>job</th><th>kind</th><th>queue</th><th>status</th><th class="num">attempts</th><th class="num">changed</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p class="empty" id="empty" hidden>No jobs here. Enqueue a demo job above.</p>
+    </div>
+    <aside class="well detail" id="detail" aria-live="polite"><p class="small">Select a job to see its steps.</p></aside>
+  </section>
+</main>
+<script src="/static/app.js" type="module"></script>
+</body>
+</html>
