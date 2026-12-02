@@ -4,14 +4,14 @@ Durable job runtime for AI agents on Postgres. A portfolio and interview piece
 aimed at SDE (backend/infra) roles: the engineering lives in the engine, and the
 AI agent is only the demo workload. Do not let it turn into an LLM app.
 
-The README has the design table and the four-week roadmap. Week 1 is done; pick
-up from week 2.
+The README has the design table and the four-week roadmap. Weeks 1 to 4 are done; only
+Prometheus metrics remain.
 
 ## Commands
 
 ```sh
 make run     # Postgres via docker compose, then API on :8080 with 4 workers
-make test    # go test -race ./... against that Postgres (tests skip without DATABASE_URL)
+make test    # go test -race -p 1 ./... against that Postgres (tests skip without DATABASE_URL)
 ```
 
 If Go is not installed locally (`go version` fails), build and test in a container:

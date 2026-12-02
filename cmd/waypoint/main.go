@@ -46,10 +46,14 @@ func main() {
 	defer pool.Close()
 	q := queue.New(pool)
 
+	handlers := map[string]worker.Handler{"agent.demo": demoAgent(log)}
+	if key := os.Getenv("ANTHROPIC_API_KEY"); key != "" {
+		handlers["agent.research"] = researchAgent(newClaude(key))
+	}
 	workers := &worker.Pool{
 		Q: q, Queue: "default", Concurrency: 4,
 		Lease: 15 * time.Second, Poll: 500 * time.Millisecond,
-		Handlers: map[string]worker.Handler{"agent.demo": demoAgent(log)},
+		Handlers: handlers,
 		Log:      log,
 	}
 	done := make(chan struct{})

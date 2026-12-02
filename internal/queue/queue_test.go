@@ -13,7 +13,7 @@ import (
 )
 
 // Integration tests: need a real Postgres. Run with `make test`.
-func setup(t *testing.T) *queue.Queue {
+func setup(t testing.TB) *queue.Queue {
 	t.Helper()
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
