@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>waypoint, a durable job runtime for AI agents on postgres</title>
+<meta name="description" content="Jobs that survive crashes, replay finished steps and pause for a human. Built on Postgres.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Geist:wght@400;500&family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/site.css">
+<script src="/static/theme.js"></script>
+</head>
+<body>
+<header class="container nav">
+  <a class="wordmark" href="/">waypoint</a>
+  <nav class="nav__links" aria-label="Primary">
+    <a href="#closer">a closer look</a>
+    <a href="#guarantees">guarantees</a>
+    <a href="#pause">pauses</a>
+    <button type="button" class="btn btn--secondary btn--small theme-toggle" data-theme-toggle>light</button>
+    <a class="btn btn--primary btn--small" href="/app">open the dashboard</a>
+  </nav>
+</header>
+
+<main>
+<section class="container hero">
+  <div class="head-row">
+    <h1>the job <span class="verb">survives</span> the worker.</h1>
+    <div class="hero__side">
+      <p class="lead">A job runtime for AI agents, built on Postgres.</p>
+      <div class="actions">
+        <a class="btn btn--primary" href="/app">open the dashboard</a>
+        <a class="btn btn--secondary" href="#path">see a crash</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="container" id="path" aria-labelledby="path-h">
+  <h2 id="path-h" class="visually-hidden">a crash, twice</h2>
+  <div class="well blueprint paths">
+    <div class="path">
+      <div class="path__label"><strong>a plain retry</strong><span class="readout">worker a dies in step 3, so the retry starts over</span></div>
+      <ol class="steps">
+        <li class="step"><b>step 1</b><span class="readout">runs again</span></li>
+        <li class="step"><b>step 2</b><span class="readout">runs again</span></li>
+        <li class="step"><b>step 3</b><span class="readout">runs again</span></li>
+        <li class="step"><b>step 4</b><span class="readout">runs</span></li>
+        <li class="step"><b>step 5</b><span class="readout">runs</span></li>
+      </ol>
+    </div>
+    <div class="path">
+      <div class="path__label"><strong>waypoint</strong><span class="readout">worker b claims it once the 15s lease expires</span></div>
+      <ol class="steps">
+        <li class="step step--replayed"><b>step 1</b><span class="readout">read from postgres</span></li>
+        <li class="step step--replayed"><b>step 2</b><span class="readout">read from postgres</span></li>
+        <li class="step step--kept"><b>step 3</b><span class="readout">runs, attempt 2</span></li>
+        <li class="step"><b>step 4</b><span class="readout">runs</span></li>
+        <li class="step"><b>step 5</b><span class="readout">runs</span></li>
+      </ol>
+    </div>
+    <p class="small paths__note">Each saved step is written once and never overwritten. Delivery is at-least-once, so a step that died midway can still run twice.</p>
+  </div>
+</section>
+
+<section class="container section" id="closer" data-closer aria-labelledby="closer-h">
+  <h2 id="closer-h">a closer look</h2>
+  <div class="closer">
+    <ul class="features">
+      <li><button type="button" class="feature" data-scene="crash"><span class="feature__t">survives a crash</span><span class="feature__d">Finished steps are saved, so a retry resumes instead of restarting.</span><i class="prog"></i></button></li>
+      <li><button type="button" class="feature" data-scene="pause"><span class="feature__t">waits for a human</span><span class="feature__d">A paused agent holds no worker until someone approves it.</span><i class="prog"></i></button></li>
+      <li><button type="button" class="feature" data-scene="fan"><span class="feature__t">fans out and back in</span><span class="feature__d">Sub-agents run in parallel and the parent wakes when all are done.</span><i class="prog"></i></button></li>
+      <li><button type="button" class="feature" data-scene="cron"><span class="feature__t">fires on a schedule</span><span class="feature__d">Many instances watch one schedule and it still fires once.</span><i class="prog"></i></button></li>
+      <li><button type="button" class="feature" data-scene="limit"><span class="feature__t">stays under a limit</span><span class="feature__d">A queue can cap how many jobs run at once, across every worker.</span><i class="prog"></i></button></li>
+    </ul>
+    <div class="well blueprint theatre">
+      <div class="stage" data-stage aria-hidden="true"></div>
+      <div class="theatre__foot"><p class="small" data-say aria-live="off"></p><button type="button" class="btn btn--secondary btn--small" data-toggle>pause</button></div>
+    </div>
+  </div>
+</section>
+
+<section class="container section" id="guarantees">
+  <div class="guarantees">
+    <h2>what it holds to</h2>
+    <ul class="rows">
+      <li><b>one claimer per job</b><span>Workers claim with <code class="mono">FOR UPDATE SKIP LOCKED</code> in a single statement.</span></li>
+      <li><b>leases, not locks</b><span>A dead worker’s job is claimed again once its lease runs out.</span></li>
+      <li><b>stale workers lose</b><span>The attempt number fences every write, so a slow worker cannot overwrite its successor.</span></li>
+      <li><b>retries that back off</b><span>Exponential delay with jitter, then a dead state with the last error kept.</span></li>
+      <li><b>delays, keys and limits</b><span>Run later, enqueue safely twice, cap a queue’s concurrency.</span></li>
+      <li><b>cron and fan-out</b><span>Schedules fire once across instances. Parents wait for every child.</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="container section" id="pause">
+  <div class="pause">
+    <div class="pause__text">
+      <h2>a pause costs no worker</h2>
+      <p class="lead">An agent waits for a human and gives its worker back. The approval wakes it and finished steps replay.</p>
+    </div>
+    <div class="well exchange blueprint">
+      <div>
+        <div class="tabs"><b>request</b></div>
+        <pre>POST /jobs/42/signals/approve
+
+{ "approved": true }</pre>
+      </div>
+      <div>
+        <div class="tabs"><b>the job, before and after</b></div>
+        <pre>status      waiting
+waiting_for signal:approve
+attempts    1
+
+status      <span class="live">running</span>
+attempts    2
+steps       1, 2 replayed</pre>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="close">
+  <div class="container close__grid">
+    <h2>run it and break it</h2>
+    <div class="stack">
+      <div class="well cmd"><span class="small">needs docker and go 1.25</span><pre>make run</pre></div>
+      <div class="actions"><a class="btn btn--primary" href="/app">open the dashboard</a></div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="colophon">
+  <div class="container colophon__grid">
+    <div><a class="wordmark" href="/">waypoint</a><p class="small">A portfolio project. At-least-once delivery, on purpose.</p></div>
+    <ul><li><a href="/app">dashboard</a></li><li><a href="#guarantees">guarantees</a></li><li><a href="#pause">pauses</a></li></ul>
+  </div>
+</footer>
+<script src="/static/closer.js" type="module"></script>
+<script src="/static/cursor.js" type="module"></script>
+</body>
+</html>

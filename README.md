@@ -62,5 +62,5 @@ heartbeats, panic recovery), `cmd/waypoint` (HTTP API and demo agent).
 
 - [x] Week 1: enqueue API, worker pool, leases and heartbeats, retries with backoff, crash recovery, durable steps
 - [x] Week 2: delayed jobs, idempotency keys, per-queue concurrency limits, cron jobs, human-approval pauses, fan-out/fan-in
-- [ ] Week 3: dashboard (queue depth, throughput, failures, step timeline, retry button), Prometheus metrics
+- [ ] Week 3: dashboard (queue depth, throughput, failures, step timeline, retry button) is done: landing page at `/`, dashboard at `/app`, backed by `GET /stats`, `GET /jobs` and `POST /jobs/{id}/retry`. Prometheus metrics remain
 - [ ] Week 4: chaos test (kill workers at random under load, assert zero lost jobs), throughput benchmarks, a real LLM agent as the workload

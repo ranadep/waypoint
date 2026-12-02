@@ -279,3 +279,60 @@ func TestQueueLimitHoldsUnderConcurrentClaims(t *testing.T) {
 		t.Fatal("claimed past the limit")
 	}
 }
+
+func TestRetryDeadJobResumesFromSavedSteps(t *testing.T) {
+	q := setup(t)
+	ctx := context.Background()
+	id, _ := q.Enqueue(ctx, queue.NewJob{Kind: "agent", MaxAttempts: 1})
+	j := claim(t, q, time.Minute)
+	if _, err := q.Step(ctx, j, "a", func(context.Context) (any, error) { return 1, nil }); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Fail(ctx, j, errors.New("boom")); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := q.Retry(ctx, id); !ok {
+		t.Fatal("dead job should be retryable")
+	}
+	if ok, _ := q.Retry(ctx, id); ok {
+		t.Fatal("a queued job must not be retryable")
+	}
+	j2 := claim(t, q, time.Minute)
+	if j2 == nil || j2.Attempt != 2 {
+		t.Fatalf("attempt must keep rising (fencing token), got %+v", j2)
+	}
+	ran := false
+	if _, err := q.Step(ctx, j2, "a", func(context.Context) (any, error) { ran = true; return 2, nil }); err != nil || ran {
+		t.Fatalf("step a must replay, ran=%v err=%v", ran, err)
+	}
+	// The old attempt is fenced out.
+	if err := q.Complete(ctx, j); !errors.Is(err, queue.ErrLeaseLost) {
+		t.Fatalf("stale worker must lose its lease, got %v", err)
+	}
+}
+
+func TestStatsAndList(t *testing.T) {
+	q := setup(t)
+	ctx := context.Background()
+	// An idle system must serialise queues as [] (the dashboard reads .length), not null.
+	if s, err := q.Stats(ctx); err != nil || s.Queues == nil {
+		t.Fatalf("idle stats: %+v %v", s, err)
+	}
+	q.Enqueue(ctx, queue.NewJob{Kind: "a"})
+	q.Enqueue(ctx, queue.NewJob{Kind: "b"})
+	j := claim(t, q, time.Minute)
+	if err := q.Complete(ctx, j); err != nil {
+		t.Fatal(err)
+	}
+	s, err := q.Stats(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Counts["queued"] != 1 || s.Counts["succeeded"] != 1 || s.Throughput[29] != 1 || len(s.Queues) != 1 || s.Queues[0].Depth != 1 {
+		t.Fatalf("unexpected stats %+v", s)
+	}
+	l, err := q.List(ctx, "succeeded", 10)
+	if err != nil || len(l) != 1 {
+		t.Fatalf("list: %v %v", l, err)
+	}
+}

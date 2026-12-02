@@ -4,14 +4,18 @@
 //	GET  /jobs/{id} job status with its saved steps
 //	PUT  /queues/{name} {"max_running": 2}  (0 removes the limit)
 //	POST /jobs/{id}/signals/{name}  any JSON, e.g. {"approved": true}
+//	GET  /jobs?status=dead&limit=50, GET /stats, POST /jobs/{id}/retry  (dashboard)
+//	GET  /  landing page, GET /app  dashboard
 //	PUT  /schedules/{name} {"cron": "*/5 * * * *", "job": {...}}  ("" cron deletes)
 package main
 
 import (
 	"context"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
@@ -25,6 +29,9 @@ import (
 	"waypoint/internal/queue"
 	"waypoint/internal/worker"
 )
+
+//go:embed web
+var web embed.FS
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, nil))
@@ -163,6 +170,51 @@ func routes(q *queue.Queue) http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("GET /jobs", func(w http.ResponseWriter, r *http.Request) {
+		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		if limit < 1 || limit > 200 {
+			limit = 50
+		}
+		l, err := q.List(r.Context(), r.URL.Query().Get("status"), limit)
+		if err != nil {
+			http.Error(w, "could not list jobs", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, l)
+	})
+	mux.HandleFunc("GET /stats", func(w http.ResponseWriter, r *http.Request) {
+		s, err := q.Stats(r.Context())
+		if err != nil {
+			http.Error(w, "could not load stats", http.StatusInternalServerError)
+			return
+		}
+		writeJSON(w, s)
+	})
+	mux.HandleFunc("POST /jobs/{id}/retry", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			http.Error(w, "invalid id", http.StatusBadRequest)
+			return
+		}
+		ok, err := q.Retry(r.Context(), id)
+		if err != nil {
+			http.Error(w, "could not retry", http.StatusInternalServerError)
+			return
+		}
+		if !ok {
+			http.Error(w, "no such dead job", http.StatusConflict)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	site, _ := fs.Sub(web, "web")
+	page := func(name string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) { http.ServeFileFS(w, r, site, name) }
+	}
+	mux.HandleFunc("GET /{$}", page("index.html"))
+	mux.HandleFunc("GET /app", page("app.html"))
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(site)))
 	return mux
 }
 
