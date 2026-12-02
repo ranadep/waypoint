@@ -314,6 +314,10 @@ func TestRetryDeadJobResumesFromSavedSteps(t *testing.T) {
 func TestStatsAndList(t *testing.T) {
 	q := setup(t)
 	ctx := context.Background()
+	// An idle system must serialise queues as [] (the dashboard reads .length), not null.
+	if s, err := q.Stats(ctx); err != nil || s.Queues == nil {
+		t.Fatalf("idle stats: %+v %v", s, err)
+	}
 	q.Enqueue(ctx, queue.NewJob{Kind: "a"})
 	q.Enqueue(ctx, queue.NewJob{Kind: "b"})
 	j := claim(t, q, time.Minute)

@@ -202,7 +202,7 @@ func routes(q *queue.Queue) http.Handler {
 			return
 		}
 		if !ok {
-			http.Error(w, "only dead jobs can be retried", http.StatusConflict)
+			http.Error(w, "no such dead job", http.StatusConflict)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

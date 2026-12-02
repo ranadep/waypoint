@@ -22,7 +22,7 @@ type QueueStat struct {
 }
 
 func (q *Queue) Stats(ctx context.Context) (*Stats, error) {
-	s := &Stats{Counts: map[string]int{"queued": 0, "running": 0, "waiting": 0, "succeeded": 0, "dead": 0}, Throughput: make([]int, 30)}
+	s := &Stats{Counts: map[string]int{"queued": 0, "running": 0, "waiting": 0, "succeeded": 0, "dead": 0}, Throughput: make([]int, 30), Queues: []QueueStat{}}
 	rows, err := q.pool.Query(ctx, `SELECT status, count(*) FROM jobs GROUP BY status`)
 	if err != nil {
 		return nil, err
