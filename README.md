@@ -84,6 +84,26 @@ rate-limited LLM API. Watch the logs: after a failure, the next attempt prints
 | Pauses vs retries | Parking raises `max_attempts` by one instead of lowering `attempts`, so a pause costs no retry and the fencing token only ever grows. Backoff grows with a separate `failures` count, so pauses do not lengthen retry delays |
 | Shutdown | SIGINT/SIGTERM stops claiming and lets in-progress jobs finish |
 
+## Metrics
+
+`GET /metrics` serves the Prometheus text format, written by hand so pgx stays
+the only dependency.
+
+| Metric | Type | Tells you |
+|---|---|---|
+| `waypoint_jobs{status}` | gauge | jobs by status |
+| `waypoint_queue_depth{queue}`, `waypoint_queue_running{queue}` | gauge | backlog and work in flight |
+| `waypoint_queue_oldest_ready_seconds{queue}` | gauge | how far behind workers are; alert on this |
+| `waypoint_attempts_total{outcome}` | counter | succeeded, failed, paused, lease_lost, record_error |
+| `waypoint_steps_total{result}` | counter | steps ran vs replayed: work saved by checkpoints |
+| `waypoint_attempt_duration_seconds` | histogram | handler run time |
+| `waypoint_claim_errors_total` | counter | database trouble |
+
+Gauges are read from Postgres, so every instance reports the same value: take
+`max`, not `sum`. Counters are per process and reset on restart. A queue with no
+queued or running jobs has no per-queue series. The endpoint has no auth, like
+the rest of the API.
+
 ## Proof
 
 **Chaos test** (`internal/worker/chaos_test.go`): re-executes the test binary as
@@ -116,5 +136,5 @@ heartbeats, panic recovery), `cmd/waypoint` (HTTP API and demo agent).
 - [x] Week 1: enqueue API, worker pool, leases and heartbeats, retries with backoff, crash recovery, durable steps
 - [x] Week 2: delayed jobs, idempotency keys, per-queue concurrency limits, cron jobs, human-approval pauses, fan-out/fan-in
 - [x] Week 3: dashboard (queue depth, throughput, failures, step timeline, retry button): landing page at `/`, dashboard at `/app`, backed by `GET /stats`, `GET /jobs` and `POST /jobs/{id}/retry`
-- [ ] Prometheus metrics (`/metrics`)
+- [x] Prometheus metrics (`/metrics`)
 - [x] Week 4: chaos test (kill workers at random under load, assert zero lost jobs), throughput benchmarks, a real LLM agent as the workload (`agent.research`, not run against the live API yet)

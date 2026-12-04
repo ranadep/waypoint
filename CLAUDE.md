@@ -4,8 +4,8 @@ Durable job runtime for AI agents on Postgres. A portfolio and interview piece
 aimed at SDE (backend/infra) roles: the engineering lives in the engine, and the
 AI agent is only the demo workload. Do not let it turn into an LLM app.
 
-The README has the design table and the four-week roadmap. Weeks 1 to 4 are done; only
-Prometheus metrics remain.
+The README has the design table and the four-week roadmap. Weeks 1 to 4 and the
+Prometheus metrics are done.
 
 ## Commands
 

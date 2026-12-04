@@ -6,6 +6,7 @@
 //	POST /jobs/{id}/signals/{name}  any JSON, e.g. {"approved": true}
 //	GET  /jobs?status=dead&limit=50, GET /stats, POST /jobs/{id}/retry  (dashboard)
 //	GET  /  landing page, GET /app  dashboard
+//	GET  /metrics  Prometheus text format
 //	PUT  /schedules/{name} {"cron": "*/5 * * * *", "job": {...}}  ("" cron deletes)
 package main
 
@@ -59,7 +60,7 @@ func main() {
 	done := make(chan struct{})
 	go func() { workers.Run(ctx); close(done) }()
 
-	srv := &http.Server{Addr: env("ADDR", ":8080"), Handler: routes(q)}
+	srv := &http.Server{Addr: env("ADDR", ":8080"), Handler: routes(q, &workers.Metrics)}
 	go func() {
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			log.Error("http", "err", err)
@@ -76,8 +77,9 @@ func main() {
 	<-done
 }
 
-func routes(q *queue.Queue) http.Handler {
+func routes(q *queue.Queue, m *worker.Metrics) http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /metrics", metrics(q, m))
 	mux.HandleFunc("POST /jobs", func(w http.ResponseWriter, r *http.Request) {
 		var j queue.NewJob
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&j); err != nil {

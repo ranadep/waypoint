@@ -19,6 +19,9 @@ type QueueStat struct {
 	Depth      int    `json:"depth"`
 	Running    int    `json:"running"`
 	MaxRunning int    `json:"max_running"`
+	// How long the oldest runnable job has waited: the signal that workers are
+	// not keeping up. Delayed jobs that are not due yet do not count.
+	OldestReadySeconds float64 `json:"oldest_ready_seconds"`
 }
 
 func (q *Queue) Stats(ctx context.Context) (*Stats, error) {
@@ -73,7 +76,8 @@ func (q *Queue) Stats(ctx context.Context) (*Stats, error) {
 		SELECT j.queue,
 		       count(*) FILTER (WHERE j.status = 'queued'),
 		       count(*) FILTER (WHERE j.status = 'running'),
-		       COALESCE(max(qu.max_running), 0)
+		       COALESCE(max(qu.max_running), 0),
+		       COALESCE(extract(epoch FROM now() - min(j.run_at) FILTER (WHERE j.status = 'queued' AND j.run_at <= now())), 0)::float8
 		FROM jobs j LEFT JOIN queues qu ON qu.name = j.queue
 		WHERE j.status IN ('queued', 'running') GROUP BY j.queue ORDER BY j.queue`)
 	if err != nil {
@@ -82,7 +86,7 @@ func (q *Queue) Stats(ctx context.Context) (*Stats, error) {
 	defer rows.Close()
 	for rows.Next() {
 		var qs QueueStat
-		if err := rows.Scan(&qs.Name, &qs.Depth, &qs.Running, &qs.MaxRunning); err != nil {
+		if err := rows.Scan(&qs.Name, &qs.Depth, &qs.Running, &qs.MaxRunning, &qs.OldestReadySeconds); err != nil {
 			return nil, err
 		}
 		s.Queues = append(s.Queues, qs)

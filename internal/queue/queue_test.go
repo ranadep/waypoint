@@ -336,3 +336,31 @@ func TestStatsAndList(t *testing.T) {
 		t.Fatalf("list: %v %v", l, err)
 	}
 }
+
+// Oldest-ready age must follow due jobs only, or a job scheduled for later
+// would read as a backlog.
+func TestStatsOldestReadyIgnoresDelayedJobs(t *testing.T) {
+	q := setup(t)
+	ctx := context.Background()
+	later := time.Now().Add(time.Hour)
+	if _, err := q.Enqueue(ctx, queue.NewJob{Kind: "a", RunAt: &later}); err != nil {
+		t.Fatal(err)
+	}
+	oldest := func() float64 {
+		s, err := q.Stats(ctx)
+		if err != nil || len(s.Queues) != 1 {
+			t.Fatalf("stats: %+v %v", s, err)
+		}
+		return s.Queues[0].OldestReadySeconds
+	}
+	if got := oldest(); got != 0 {
+		t.Fatalf("only a delayed job: want 0, got %v", got)
+	}
+	due := time.Now().Add(-time.Minute)
+	if _, err := q.Enqueue(ctx, queue.NewJob{Kind: "b", RunAt: &due}); err != nil {
+		t.Fatal(err)
+	}
+	if got := oldest(); got < 55 || got > 120 {
+		t.Fatalf("job due a minute ago: got %v seconds", got)
+	}
+}

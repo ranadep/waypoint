@@ -26,6 +26,7 @@ type Pool struct {
 	Poll        time.Duration // wait between claims when the queue is empty
 	Handlers    map[string]Handler
 	Log         *slog.Logger
+	Metrics     Metrics
 }
 
 // Run blocks until ctx is cancelled, then stops claiming and waits for jobs
@@ -51,6 +52,7 @@ func (p *Pool) loop(ctx context.Context) {
 	for ctx.Err() == nil {
 		j, err := p.Q.Claim(ctx, p.Queue, p.Lease)
 		if err != nil && ctx.Err() == nil {
+			p.Metrics.ClaimErrors.Add(1)
 			p.Log.Error("claim failed", "err", err)
 		}
 		if j == nil {
@@ -89,25 +91,34 @@ func (p *Pool) process(ctx context.Context, j *queue.Job) {
 		}
 	}()
 
+	start := time.Now()
 	err := p.run(runCtx, j)
+	p.Metrics.observe(time.Since(start))
 	cancel()
 	<-hbDone
 
 	if errors.Is(err, queue.ErrPaused) {
+		p.Metrics.Paused.Add(1)
 		log.Info("paused, waiting")
 		return
 	}
+	// Counted only once the database has accepted the result.
 	if err == nil {
 		if err = p.Q.Complete(ctx, j); err == nil {
+			p.Metrics.Succeeded.Add(1)
 			log.Info("succeeded")
 		}
 	} else {
 		log.Warn("failed", "err", err)
-		err = p.Q.Fail(ctx, j, err)
+		if err = p.Q.Fail(ctx, j, err); err == nil {
+			p.Metrics.Failed.Add(1)
+		}
 	}
 	if errors.Is(err, queue.ErrLeaseLost) {
+		p.Metrics.LeaseLost.Add(1)
 		log.Warn("result discarded, job was reclaimed")
 	} else if err != nil {
+		p.Metrics.RecordErrors.Add(1)
 		log.Error("could not record result", "err", err)
 	}
 }

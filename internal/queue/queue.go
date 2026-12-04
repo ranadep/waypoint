@@ -9,6 +9,7 @@ import (
 	"errors"
 	"math"
 	"math/rand/v2"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -20,7 +21,14 @@ import (
 var ErrLeaseLost = errors.New("queue: lease lost")
 
 type Queue struct {
-	pool *pgxpool.Pool
+	pool                    *pgxpool.Pool
+	stepsRan, stepsReplayed atomic.Int64
+}
+
+// StepCounts reports, for this process, how many Step calls ran their function
+// and how many were answered from a saved result.
+func (q *Queue) StepCounts() (ran, replayed int64) {
+	return q.stepsRan.Load(), q.stepsReplayed.Load()
 }
 
 func New(pool *pgxpool.Pool) *Queue { return &Queue{pool: pool} }
@@ -223,12 +231,14 @@ func (q *Queue) Step(ctx context.Context, j *Job, name string, fn func(context.C
 	err := q.pool.QueryRow(ctx,
 		`SELECT output FROM steps WHERE job_id = $1 AND name = $2`, j.ID, name).Scan(&saved)
 	if err == nil {
+		q.stepsReplayed.Add(1)
 		return saved, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
 
+	q.stepsRan.Add(1) // counted even if fn fails: the work was still spent
 	out, err := fn(ctx)
 	if err != nil {
 		return nil, err
