@@ -44,12 +44,24 @@ func (c *claude) ask(ctx context.Context, prompt string) (string, error) {
 		return "", fmt.Errorf("anthropic: %s: %.200s", resp.Status, raw)
 	}
 	var out struct {
-		Content []struct{ Text string } `json:"content"`
+		Content []struct{ Type, Text string } `json:"content"`
+		Stop    string                        `json:"stop_reason"`
 	}
-	if err := json.Unmarshal(raw, &out); err != nil || len(out.Content) == 0 {
+	if err := json.Unmarshal(raw, &out); err != nil {
 		return "", fmt.Errorf("anthropic: unreadable response: %.200s", raw)
 	}
-	return out.Content[0].Text, nil
+	// The first block is not always text (thinking blocks come first), and an
+	// empty answer must fail the step, not be saved as a success forever.
+	var text strings.Builder
+	for _, b := range out.Content {
+		if b.Type == "text" {
+			text.WriteString(b.Text)
+		}
+	}
+	if strings.TrimSpace(text.String()) == "" {
+		return "", fmt.Errorf("anthropic: no text in response (stop_reason %q): %.300s", out.Stop, raw)
+	}
+	return text.String(), nil
 }
 
 // researchAgent is three dependent LLM calls: plan, draft, critique. Each is a

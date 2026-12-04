@@ -58,3 +58,19 @@ func TestResearchAgentReplaysPaidSteps(t *testing.T) {
 		t.Fatalf("want 4 API calls (3 + 1 retry), got %d", got)
 	}
 }
+
+func TestClaudeAskHandlesNonTextAndEmpty(t *testing.T) {
+	reply := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(reply)) }))
+	defer srv.Close()
+	c := &claude{url: srv.URL, key: "k", model: "m", http: srv.Client()}
+
+	reply = `{"content":[{"type":"thinking","thinking":"hm"},{"type":"text","text":"hello"}]}`
+	if got, err := c.ask(context.Background(), "x"); err != nil || got != "hello" {
+		t.Fatalf("thinking block first: got %q, %v", got, err)
+	}
+	reply = `{"content":[],"stop_reason":"end_turn"}`
+	if _, err := c.ask(context.Background(), "x"); err == nil {
+		t.Fatal("an empty answer must be an error so the step is retried")
+	}
+}
