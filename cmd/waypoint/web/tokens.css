@@ -6,16 +6,18 @@
   --text-section: clamp(2rem, 2.5vw + 1rem, 3.5rem); --text-title: clamp(1.25rem, 0.75vw + 0.875rem, 1.625rem); --text-lead: clamp(1.125rem, 0.35vw + 1rem, 1.375rem);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --ease-in: cubic-bezier(0.7, 0, 0.84, 0); --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
-  --color-error: oklch(72% 0.15 27); --color-success: oklch(76% 0.13 150);
+  --color-error: oklch(74% 0.15 27); --color-success: oklch(76% 0.13 150);
   --container: 1440px; --gutter: 64px; --gap-columns: 32px; --section-gap-s: 120px; --section-gap: 144px; --section-gap-l: 176px;
   --z-base: 1; --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-sticky-nav: 300; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
-  --color-paper: oklch(12.5% 0.027 290); --color-paper-2: oklch(16% 0.03 290); --color-paper-3: oklch(20% 0.032 290);
-  --color-ink: oklch(96% 0.01 300); --color-ink-2: oklch(85% 0.017 298); --color-muted: oklch(69% 0.026 295);
-  --color-rule: oklch(27% 0.034 290); --color-rule-2: oklch(36% 0.04 292); --rule-blueprint: oklch(96% 0.01 300 / 0.05);
-  --color-accent: oklch(80% 0.15 62); --color-accent-2: oklch(72% 0.15 12); --color-accent-ink: oklch(14% 0.028 290);
-  --color-live: oklch(80% 0.13 155); --color-focus: oklch(80% 0.15 62); --color-accent-text: oklch(80% 0.15 62);
-  --font-display: "Instrument Serif", ui-serif, Georgia, serif; --font-body: "Geist", ui-sans-serif, system-ui, sans-serif;
-  --font-outlier: "Geist Mono", ui-monospace, monospace;
+  --color-paper: oklch(18% 0.055 260); --color-paper-2: oklch(21.5% 0.06 260); --color-paper-3: oklch(26% 0.065 260);
+  --color-ink: oklch(92% 0.045 235); --color-ink-2: oklch(84% 0.05 235); --color-muted: oklch(72% 0.05 240);
+  --color-rule: oklch(31% 0.06 260); --color-rule-2: oklch(42% 0.07 260); --rule-blueprint: oklch(92% 0.045 235 / 0.06);
+  /* highlight = gold: bright enough on dark blue to serve as fill, stroke and small text alike */
+  --color-accent: oklch(82% 0.14 82); --color-accent-2: oklch(82% 0.14 82); --color-accent-ink: oklch(18% 0.055 260);
+  --color-accent-line: oklch(82% 0.14 82);
+  --color-live: oklch(80% 0.13 155); --color-focus: oklch(82% 0.14 82); --color-accent-text: oklch(82% 0.14 82);
+  --font-display: "Zodiak", ui-serif, Georgia, serif; --font-body: "Zodiak", ui-serif, Georgia, serif;
+  --font-outlier: "Zodiak", ui-serif, Georgia, serif;
   --radius-card: 10px; --radius-pill: 999px; --rule-hair: 1px;
   --shadow-card: 0 28px 64px -30px oklch(4% 0.02 290 / 0.8);
   --tracking-display: -0.015em; --display-weight: 400;
@@ -23,11 +25,13 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --color-paper: oklch(97% 0.008 290); --color-paper-2: oklch(94.5% 0.01 290); --color-paper-3: oklch(91.5% 0.012 290);
-  --color-ink: oklch(18% 0.02 290); --color-ink-2: oklch(34% 0.025 290); --color-muted: oklch(48% 0.025 290);
-  --color-rule: oklch(88% 0.012 290); --color-rule-2: oklch(76% 0.02 290); --rule-blueprint: oklch(18% 0.02 290 / 0.05);
-  --color-accent: oklch(70% 0.17 55); --color-accent-2: oklch(56% 0.16 18); --color-accent-ink: oklch(18% 0.02 290);
-  --color-accent-text: oklch(50% 0.14 48); --color-focus: oklch(52% 0.15 50);
-  --color-live: oklch(50% 0.13 155); --color-error: oklch(52% 0.17 27); --color-success: oklch(50% 0.13 150);
-  --shadow-card: 0 28px 64px -30px oklch(30% 0.03 290 / 0.25);
+  --color-paper: oklch(94% 0.035 235); --color-paper-2: oklch(91% 0.04 235); --color-paper-3: oklch(87% 0.045 235);
+  --color-ink: oklch(25% 0.075 260); --color-ink-2: oklch(35% 0.075 260); --color-muted: oklch(46% 0.06 255);
+  --color-rule: oklch(84% 0.035 240); --color-rule-2: oklch(72% 0.05 245); --rule-blueprint: oklch(25% 0.075 260 / 0.06);
+  /* emphasis = light pink fill; the deeper pink is for text and strokes, since light pink on light blue cannot be read */
+  --color-accent: oklch(86% 0.085 350); --color-accent-2: oklch(50% 0.17 350); --color-accent-ink: oklch(25% 0.075 260);
+  --color-accent-line: oklch(62% 0.17 350);
+  --color-accent-text: oklch(48% 0.17 350); --color-focus: oklch(55% 0.17 350);
+  --color-live: oklch(46% 0.13 155); --color-error: oklch(50% 0.17 27); --color-success: oklch(46% 0.13 150);
+  --shadow-card: 0 28px 64px -30px oklch(30% 0.08 260 / 0.25);
 }

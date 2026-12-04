@@ -1,4 +1,4 @@
-/* Hallmark · shape: Marquee Hero · genre: atmospheric · theme: Lumen (deal 1/3, seed durable-job-runtime-agents-4675·2befacce·2026-12-01·r0) · job: try · draw: cac462
+/* Hallmark · shape: Marquee Hero · genre: atmospheric · theme: Lumen, recoloured by the owner: dark blue / light blue, gold / pink emphasis, Zodiak (deal 1/3, seed durable-job-runtime-agents-4675·2befacce·2026-12-01·r0) · job: try · draw: cac462
  * hero: Banner · nav: edge-aligned · footer: colophon block · imagery: the product · signature: one job's crash, drawn as two paths, the retry reading steps 1 and 2 back from Postgres
  * axes: dark/roman-serif/warm · posture: restrained · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V4 · weakest: E, the guarantee rows are text only so each carries its real mechanism name in mono */
@@ -33,7 +33,7 @@ h2 { font-size: var(--text-display-s); line-height: 0.98; }
 .wordmark { font-family: var(--font-display); font-size: var(--text-xl); text-decoration: none; letter-spacing: var(--tracking-display); }
 .nav__links { display: flex; align-items: center; gap: var(--space-lg); font-size: var(--text-sm); }
 .nav__links a:not(.btn) { color: var(--color-ink-2); text-decoration: none; }
-.nav__links a:not(.btn):hover { text-decoration: underline; text-decoration-color: var(--color-accent); }
+.nav__links a:not(.btn):hover { text-decoration: underline; text-decoration-color: var(--color-accent-line); }
 
 /* landing */
 .section { padding-block: var(--section-gap-s); }
@@ -55,7 +55,7 @@ h2 { font-size: var(--text-display-s); line-height: 0.98; }
 .step b { font: 500 var(--text-sm)/1.3 var(--font-body); }
 .step--replayed { border-color: var(--color-rule); }
 .step--replayed b, .step--replayed .readout { color: var(--color-muted); }
-.step--kept { border-color: var(--color-accent); }
+.step--kept { border-color: var(--color-accent-line); }
 .step--kept .readout { color: var(--color-accent-text); }
 .paths__note { border-top: var(--rule-hair) solid var(--color-rule); padding-top: var(--space-md); }
 
@@ -107,7 +107,7 @@ h2 { font-size: var(--text-display-s); line-height: 0.98; }
 .chart { padding: var(--space-lg); display: grid; gap: var(--space-md); }
 .chart svg { width: 100%; height: 180px; overflow: visible; }
 .chart__area { fill: var(--color-paper-3); }
-.chart__line { fill: none; stroke: var(--color-accent); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.chart__line { fill: none; stroke: var(--color-accent-line); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .chart__axis { display: flex; justify-content: space-between; }
 .queues { padding: var(--space-lg); display: grid; gap: var(--space-md); align-content: start; }
 .queues ul { list-style: none; margin: 0; padding: 0; }
@@ -128,7 +128,7 @@ td { padding: var(--space-sm) var(--space-lg); border-top: var(--rule-hair) soli
 td.num, th.num { text-align: right; }
 tbody tr { cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out); }
 tbody tr:hover { background: var(--color-paper-3); }
-tbody tr[aria-selected="true"] { background: var(--color-paper-3); box-shadow: inset 2px 0 0 var(--color-accent); }
+tbody tr[aria-selected="true"] { background: var(--color-paper-3); box-shadow: inset 2px 0 0 var(--color-accent-line); }
 tbody tr:focus-visible { outline-offset: -2px; }
 .st-running { color: var(--color-live); } .st-dead { color: var(--color-error); } .st-succeeded, .st-queued { color: var(--color-muted); }
 .empty { padding: var(--space-xl) var(--space-lg); color: var(--color-muted); }
@@ -157,7 +157,7 @@ tbody tr:focus-visible { outline-offset: -2px; }
 .feature.is-active { color: var(--color-ink); }
 .feature__t { font-family: var(--font-display); font-size: var(--text-2xl); line-height: 1; text-transform: lowercase; }
 .feature__d { font-size: var(--text-sm); max-width: 42ch; }
-.prog { position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--color-accent); transform: scaleX(0); transform-origin: left; }
+.prog { position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: var(--color-accent-line); transform: scaleX(0); transform-origin: left; }
 .feature.is-active .prog { animation: fill var(--len, 10s) linear forwards; }
 .is-paused .feature.is-active .prog { animation-play-state: paused; }
 @keyframes fill { to { transform: scaleX(1); } }
@@ -167,7 +167,7 @@ tbody tr:focus-visible { outline-offset: -2px; }
 .cell .readout { color: inherit; }
 .cell[data-state="run"] { color: var(--color-live); border-color: var(--color-rule-2); }
 .cell[data-state="done"] { color: var(--color-ink-2); border-color: var(--color-rule-2); }
-.cell[data-state="kept"] { color: var(--color-accent-text); border-color: var(--color-accent); }
+.cell[data-state="kept"] { color: var(--color-accent-text); border-color: var(--color-accent-line); }
 .cell[data-state="wait"] { color: var(--color-ink); border-style: dashed; border-color: var(--color-rule-2); }
 .cell[data-state="dead"] { color: var(--color-error); border-color: var(--color-error); }
 .theatre__foot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-lg); min-height: 3.5rem; }
@@ -180,7 +180,7 @@ html.has-star-cursor, html.has-star-cursor * { cursor: none; }
 .star-cursor, .star-trail { position: fixed; left: 0; top: 0; pointer-events: none; translate: -50% -50%; }
 .star-cursor { width: 16px; height: 16px; z-index: var(--z-tooltip); opacity: 0; will-change: transform; transition: opacity var(--dur-short) var(--ease-out); }
 .star-cursor.is-on { opacity: 1; }
-.star-cursor i, .star-trail { display: block; background: var(--color-accent); clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
+.star-cursor i, .star-trail { display: block; background: var(--color-accent-line); clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%); }
 .star-cursor i { width: 100%; height: 100%; transition: transform var(--dur-short) var(--ease-out); }
 .star-cursor.hovering i { transform: scale(1.4); }
 .star-cursor.clicking i { transform: scale(0.7); }
