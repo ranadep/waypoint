@@ -1,11 +1,15 @@
 # waypoint
 
+[![ci](https://github.com/ranadep/waypoint/actions/workflows/ci.yml/badge.svg)](https://github.com/ranadep/waypoint/actions/workflows/ci.yml)
+
 A durable job runtime for AI agents, built on Postgres.
 
 Agent runs are long, call flaky APIs and cost money per step. waypoint runs each
 agent as a job: if a step fails or a worker crashes, the job is retried, and
 every step that already finished is replayed from its saved result instead of
 being run (and paid for) again.
+
+![The waypoint dashboard: queue counts, throughput, jobs and one job's saved steps](docs/dashboard.png)
 
 ## What it's for
 
@@ -137,4 +141,4 @@ heartbeats, panic recovery), `cmd/waypoint` (HTTP API and demo agent).
 - [x] Week 2: delayed jobs, idempotency keys, per-queue concurrency limits, cron jobs, human-approval pauses, fan-out/fan-in
 - [x] Week 3: dashboard (queue depth, throughput, failures, step timeline, retry button): landing page at `/`, dashboard at `/app`, backed by `GET /stats`, `GET /jobs` and `POST /jobs/{id}/retry`
 - [x] Prometheus metrics (`/metrics`)
-- [x] Week 4: chaos test (kill workers at random under load, assert zero lost jobs), throughput benchmarks, a real LLM agent as the workload (`agent.research`, not run against the live API yet)
+- [x] Week 4: chaos test (kill workers at random under load, assert zero lost jobs), throughput benchmarks, a real LLM agent as the workload (`agent.research`, run against the live API)

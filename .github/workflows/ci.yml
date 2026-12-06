@@ -1,0 +1,33 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: waypoint
+          POSTGRES_PASSWORD: waypoint
+          POSTGRES_DB: waypoint
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U waypoint" --health-interval 2s --health-retries 15
+    env:
+      # Without this the integration tests skip and CI would pass having tested nothing.
+      DATABASE_URL: postgres://waypoint:waypoint@localhost:5432/waypoint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: test -z "$(gofmt -l .)" || { gofmt -d .; exit 1; }
+      - run: go vet ./...
+      # -p 1: packages share one database and truncate it.
+      - run: go test -race -p 1 -count=1 -v ./...

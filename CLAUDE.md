@@ -20,7 +20,7 @@ If Go is not installed locally (`go version` fails), build and test in a contain
 docker compose up -d --wait postgres
 docker run --rm --network waypoint_default \
   -e DATABASE_URL=postgres://waypoint:waypoint@postgres:5432/waypoint \
-  -v "$PWD":/src -v waypoint-gomod:/go/pkg/mod -w /src golang:1.25 go test -race ./...
+  -v "$PWD":/src -v waypoint-gomod:/go/pkg/mod -w /src golang:1.25 go test -race -p 1 ./...
 ```
 
 Docker Desktop may need starting first (`open -a Docker`).
